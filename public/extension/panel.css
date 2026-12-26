@@ -169,6 +169,10 @@ body {
   cursor: not-allowed;
 }
 
+.btn[hidden] {
+  display: none;
+}
+
 /* ===== Toolbar ===== */
 .toolbar {
   display: flex;
@@ -283,6 +287,7 @@ body {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: 12px;
+  grid-auto-rows: max-content;
   align-content: start;
 }
 
@@ -422,7 +427,8 @@ body {
   transition: opacity 0.15s ease;
 }
 
-.media-card:hover .media-actions {
+.media-card:hover .media-actions,
+.media-card:focus-within .media-actions {
   opacity: 1;
 }
 

@@ -4,19 +4,27 @@
   // ===== State =====
   var mediaItems = [];
   var itemsByUrl = Object.create(null); // dedupe: one card per URL
-  var dismissedHashes = new Set(); // urls cleared by the user — never re-add these
+  var cardsById = Object.create(null); // item.id -> { card, size } for cards in the grid
+  var clearedByUrl = Object.create(null); // cleared items seen on this page, kept so they can be shown again
+  var dismissedHashes = new Set(); // hashes cleared by the user — never re-add these
   var DISMISSED_STORAGE_KEY = "mediaharvest_dismissed";
   var DISMISSED_MAX = 5000; // ponytail: FIFO cap so this can't grow forever across a long session
+  var ZIP_FETCH_LIMIT = 6;
   var typeFilter = "all";
   var textFilter = "";
   var minSize = 0;
   var autoDownload = false;
   var isListening = false;
   var resyncTimer = null;
+  var renderPending = false;
+  var previewOpener = null;
 
   // ===== DOM refs =====
   var grid = document.getElementById("media-grid");
   var emptyState = document.getElementById("empty-state");
+  var emptyHidden = document.getElementById("empty-hidden");
+  var btnShowCleared = document.getElementById("btn-show-cleared");
+  var tabs = document.querySelectorAll(".tab");
   var filterInput = document.getElementById("filter-input");
   var imgCount = document.getElementById("img-count");
   var vidCount = document.getElementById("vid-count");
@@ -60,6 +68,8 @@
     "video/x-msvideo": ".avi",
     "video/x-matroska": ".mkv"
   };
+
+  var MEDIA_EXT = /\.(png|jpe?g|jfif|gif|webp|svg|bmp|ico|avif|apng|mp4|webm|og[gv]|mov|m4v|mkv|avi|m3u8|ts)$/i;
 
   // ===== Utilities =====
   function getExtension(url) {
@@ -149,21 +159,13 @@
     var ext = getExtension(url);
     if (mime && mime.indexOf("image/") === 0) return "image";
     if (mime && mime.indexOf("video/") === 0) return "video";
+    // main.ts from a dev server and wiki pages like /File:Photo.jpg only look like media
+    if (/javascript|typescript|html/i.test(mime)) return null;
     if (IMAGE_EXTS.indexOf(ext) >= 0) return "image";
     if (VIDEO_EXTS.indexOf(ext) >= 0) return "video";
     if (resourceType === "image") return "image";
     if (resourceType === "media") return "video";
     return null;
-  }
-
-  function escapeHtml(s) {
-    if (!s) return "";
-    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  }
-
-  function escapeAttr(s) {
-    if (!s) return "";
-    return s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;");
   }
 
   function showToast(message, kind) {
@@ -178,24 +180,31 @@
   // ===== Capture (shared by network requests and inline data-URI images) =====
   function registerItem(url, mime, size, resourceType) {
     if (!url) return;
-    if (dismissedHashes.has(hashUrl(url))) return; // user cleared this one — stay gone
-
-    var type = classifyMedia(url, mime, resourceType);
-    if (!type) return;
 
     // One card per URL. A later sighting of the same URL (e.g. picked up
     // again by both the live listener and a HAR resync) just tops up the
     // size/mime instead of piling up duplicate cards.
     var existing = itemsByUrl[url];
     if (existing) {
-      if (size && !existing.size) existing.size = size;
       if (mime && !existing.mime) existing.mime = mime;
+      if (size && !existing.size) {
+        existing.size = size;
+        var entry = cardsById[existing.id];
+        if (entry) entry.size.textContent = formatSize(size);
+        updateCounts();
+        scheduleRender();
+      }
       return;
     }
+
+    var type = classifyMedia(url, mime, resourceType);
+    if (!type) return;
+    if (clearedByUrl[url]) return; // user cleared this one this session — stay gone
 
     var item = {
       id: url + "_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7),
       url: url,
+      hash: hashUrl(url),
       type: type,
       mime: mime,
       size: size,
@@ -204,10 +213,16 @@
       timestamp: Date.now()
     };
 
+    if (dismissedHashes.has(item.hash)) { // cleared in an earlier session
+      clearedByUrl[url] = item;
+      scheduleRender();
+      return;
+    }
+
     itemsByUrl[url] = item;
     mediaItems.push(item);
     updateCounts();
-    renderGrid();
+    scheduleRender();
 
     if (autoDownload) {
       downloadMedia(item);
@@ -403,7 +418,8 @@
     meta.innerHTML =
       '<span></span><span class="dot"></span><span></span>';
     meta.children[0].textContent = item.domain;
-    meta.children[2].textContent = formatSize(item.size);
+    var sizeEl = meta.children[2];
+    sizeEl.textContent = formatSize(item.size);
     info.appendChild(meta);
 
     card.appendChild(info);
@@ -414,13 +430,15 @@
 
     var btnPreview = document.createElement("button");
     btnPreview.className = "action-btn btn-preview";
-    btnPreview.setAttribute("title", "Preview");
+    btnPreview.setAttribute("title", "Preview " + item.name);
+    btnPreview.setAttribute("aria-label", "Preview " + item.name);
     btnPreview.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
     actions.appendChild(btnPreview);
 
     var btnDownload = document.createElement("button");
     btnDownload.className = "action-btn btn-download";
-    btnDownload.setAttribute("title", "Download");
+    btnDownload.setAttribute("title", "Download " + item.name);
+    btnDownload.setAttribute("aria-label", "Download " + item.name);
     btnDownload.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
     actions.appendChild(btnDownload);
 
@@ -439,34 +457,51 @@
       }
     });
 
-    return card;
+    return { card: card, size: sizeEl };
+  }
+
+  // A page load registers hundreds of items in a row; draw them once per frame.
+  function scheduleRender() {
+    if (renderPending) return;
+    renderPending = true;
+    requestAnimationFrame(function () {
+      renderPending = false;
+      renderGrid();
+    });
   }
 
   function renderGrid() {
     var items = getFilteredItems();
 
-    // Clear grid
-    while (grid.firstChild) {
-      grid.removeChild(grid.firstChild);
+    var wanted = Object.create(null);
+    for (var i = 0; i < items.length; i++) wanted[items[i].id] = true;
+    for (var id in cardsById) {
+      if (!wanted[id]) {
+        cardsById[id].card.remove();
+        delete cardsById[id];
+      }
     }
 
-    if (items.length === 0) {
-      grid.appendChild(emptyState);
-      emptyState.style.display = "flex";
-      return;
-    }
+    var cleared = Object.keys(clearedByUrl).length;
+    btnShowCleared.hidden = cleared === 0;
+    btnShowCleared.textContent = "Show cleared (" + cleared + ")";
 
-    emptyState.style.display = "none";
+    emptyState.style.display = items.length === 0 ? "flex" : "none";
+    emptyHidden.hidden = items.length !== 0 || cleared === 0;
+    emptyHidden.textContent = cleared + (cleared === 1 ? " file" : " files") + " hidden because you cleared " + (cleared === 1 ? "it." : "them.");
 
-    var fragment = document.createDocumentFragment();
-    for (var i = 0; i < items.length; i++) {
-      fragment.appendChild(createCard(items[i]));
+    var prev = null;
+    for (i = 0; i < items.length; i++) {
+      var entry = cardsById[items[i].id] || (cardsById[items[i].id] = createCard(items[i]));
+      var want = prev ? prev.card.nextSibling : grid.firstChild;
+      if (entry.card !== want) grid.insertBefore(entry.card, want);
+      prev = entry;
     }
-    grid.appendChild(fragment);
   }
 
   // ===== Preview Modal =====
   function openPreview(item) {
+    previewOpener = document.activeElement;
     currentPreviewItem = item;
     modalTitle.textContent = item.name;
     modalUrl.textContent = item.url;
@@ -490,6 +525,7 @@
     }
 
     previewModal.classList.add("active");
+    modalClose.focus();
   }
 
   function closePreview() {
@@ -504,6 +540,8 @@
       modalBody.removeChild(modalBody.firstChild);
     }
     currentPreviewItem = null;
+    if (previewOpener && previewOpener.focus) previewOpener.focus();
+    previewOpener = null;
   }
 
   // ===== Download =====
@@ -553,25 +591,12 @@
 
   function ensureExtension(name, mime) {
     name = name || "media_" + Date.now();
-    var dot = name.lastIndexOf(".");
-    var hasRealExt = dot > 0 && dot > name.lastIndexOf("/"); // not just a dotted folder segment
-    if (hasRealExt) return name;
+    if (MEDIA_EXT.test(name)) return name;
 
     var cleanMime = (mime || "").split(";")[0].trim().toLowerCase();
     var ext = EXT_BY_MIME[cleanMime];
-    if (!ext) ext = cleanMime.indexOf("video/") === 0 ? ".mp4" : cleanMime.indexOf("image/") === 0 ? ".jpg" : ".bin";
+    if (!ext) ext = cleanMime.indexOf("video/") === 0 ? ".mp4" : cleanMime.indexOf("image/") === 0 ? ".jpg" : name.indexOf(".") > 0 ? "" : ".bin";
     return name + ext;
-  }
-
-  function uniqueZipName(usedNames, name) {
-    name = name || "media_" + Date.now();
-    if (!usedNames[name]) {
-      usedNames[name] = 1;
-      return name;
-    }
-    var n = ++usedNames[name];
-    var dot = name.lastIndexOf(".");
-    return dot > 0 ? name.slice(0, dot) + "_" + n + name.slice(dot) : name + "_" + n;
   }
 
   // One file per click means one confirmation dialog / disk write per item —
@@ -586,7 +611,7 @@
     if (!items.length) return;
 
     if (typeof JSZip === "undefined") {
-      showToast("Zip library didn't load — downloading files individually instead.", "error");
+      showToast("Zip library didn't load, downloading files individually instead.", "error");
       downloadIndividually(items);
       return;
     }
@@ -595,7 +620,6 @@
     btnDownloadAll.disabled = true;
 
     var zip = new JSZip();
-    var usedNames = Object.create(null);
     var fetched = 0;
     var failed = 0;
     var total = items.length;
@@ -605,34 +629,41 @@
     }
     updateFetchProgress();
 
-    Promise.all(
-      items.map(function (item) {
-        return fetch(item.url, { credentials: "include" })
-          .then(function (res) {
-            if (!res.ok) throw new Error("HTTP " + res.status);
-            // the real response header beats our possibly-stale captured mime
-            var mime = (res.headers && res.headers.get("content-type")) || item.mime || "";
-            return res.blob().then(function (blob) { return { blob: blob, mime: mime }; });
-          })
-          .then(function (result) {
-            var name = ensureExtension(item.name, result.mime || item.mime);
-            zip.file(uniqueZipName(usedNames, name), result.blob);
-          })
-          .catch(function (e) {
-            failed++;
-            console.error("[MediaHarvest] zip: failed to fetch", item.url, e);
-          })
-          .then(function () {
-            fetched++;
-            updateFetchProgress();
-          });
-      })
+    runLimited(
+      items,
+      ZIP_FETCH_LIMIT,
+      function (item) {
+        return fetch(item.url, { credentials: "include" }).then(function (res) {
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          // the real response header beats our possibly-stale captured mime
+          var mime = (res.headers && res.headers.get("content-type")) || item.mime || "";
+          return res.blob().then(function (blob) { return { blob: blob, mime: mime }; });
+        });
+      },
+      function (index, result) {
+        fetched++;
+        if (!result.ok) {
+          failed++;
+          console.error("[MediaHarvest] zip: failed to fetch", items[index].url, result.error);
+        }
+        updateFetchProgress();
+      }
     )
-      .then(function () {
-        if (fetched - failed === 0) {
+      .then(function (results) {
+        var usable = [];
+        for (var i = 0; i < results.length; i++) {
+          if (results[i].ok) usable.push(i);
+        }
+        if (usable.length === 0) {
           // nothing usable came back — zipping an empty archive would just
           // look like another silent failure, so stop here and say so.
-          throw new Error("could not fetch any of the " + total + " file(s) — they may have expired or be blocked");
+          throw new Error("could not fetch any of the " + total + " file(s), they may have expired or be blocked");
+        }
+        var names = uniqueNames(usable.map(function (i) {
+          return ensureExtension(items[i].name, results[i].value.mime || items[i].mime);
+        }));
+        for (var k = 0; k < usable.length; k++) {
+          zip.file(names[k], results[usable[k]].value.blob);
         }
         return zip.generateAsync({ type: "blob" }, function (metadata) {
           btnDownloadAll.textContent = "Compressing " + Math.round(metadata.percent) + "%...";
@@ -663,7 +694,7 @@
       })
       .catch(function (e) {
         console.error("[MediaHarvest] zip build failed:", e);
-        showToast("Zip failed (" + e.message + ") — downloading files individually instead.", "error");
+        showToast("Zip failed (" + e.message + "), downloading files individually instead.", "error");
         downloadIndividually(items);
       })
       .then(function () {
@@ -678,13 +709,14 @@
     renderGrid();
   });
 
-  var tabs = document.querySelectorAll(".tab");
   for (var t = 0; t < tabs.length; t++) {
     tabs[t].addEventListener("click", function () {
       for (var j = 0; j < tabs.length; j++) {
         tabs[j].classList.remove("active");
+        tabs[j].setAttribute("aria-pressed", "false");
       }
       this.classList.add("active");
+      this.setAttribute("aria-pressed", "true");
       typeFilter = this.getAttribute("data-filter");
       renderGrid();
     });
@@ -702,12 +734,21 @@
   btnClear.addEventListener("click", function () {
     // Remember what was cleared so the next HAR resync (it still has these
     // in its log) doesn't just bring them straight back.
-    for (var i = 0; i < mediaItems.length; i++) {
-      dismissedHashes.add(hashUrl(mediaItems[i].url));
-    }
+    dismissItems(mediaItems, dismissedHashes, clearedByUrl);
     persistDismissed();
     mediaItems = [];
     itemsByUrl = Object.create(null);
+    updateCounts();
+    renderGrid();
+  });
+
+  btnShowCleared.addEventListener("click", function () {
+    var restored = restoreItems(dismissedHashes, clearedByUrl);
+    persistDismissed();
+    for (var i = 0; i < restored.length; i++) {
+      itemsByUrl[restored[i].url] = restored[i];
+    }
+    mediaItems = mediaItems.concat(restored).sort(function (a, b) { return a.timestamp - b.timestamp; });
     updateCounts();
     renderGrid();
   });
@@ -719,7 +760,24 @@
     if (e.target === previewModal) closePreview();
   });
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") closePreview();
+    if (!previewModal.classList.contains("active")) return;
+    if (e.key === "Escape") {
+      closePreview();
+      return;
+    }
+    if (e.key !== "Tab") return;
+    var focusable = previewModal.querySelectorAll("button, video[controls]");
+    var first = focusable[0];
+    var last = focusable[focusable.length - 1];
+    var active = document.activeElement;
+    var outside = !previewModal.contains(active);
+    if (e.shiftKey && (outside || active === first)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (outside || active === last)) {
+      e.preventDefault();
+      first.focus();
+    }
   });
 
   modalDownload.addEventListener("click", function () {

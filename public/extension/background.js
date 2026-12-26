@@ -5,9 +5,7 @@
 chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   if (message.action === "download") {
     var url = message.url;
-    // Stash mime so sanitizeFilename can infer an extension if needed
-    self._lastMime = message.mime || "";
-    var filename = sanitizeFilename(message.filename || "media_" + Date.now());
+    var filename = sanitizeFilename(message.filename || "media_" + Date.now(), message.mime);
 
     chrome.downloads.download(
       {
@@ -56,8 +54,10 @@ var EXT_BY_MIME = {
   "video/x-matroska": ".mkv"
 };
 
+var MEDIA_EXT = /\.(png|jpe?g|jfif|gif|webp|svg|bmp|ico|avif|apng|mp4|webm|og[gv]|mov|m4v|mkv|avi|m3u8|ts)$/i;
+
 // Sanitize filenames for all OSes (Windows, macOS, Linux)
-function sanitizeFilename(name) {
+function sanitizeFilename(name, mime) {
   // Decode if URL-encoded
   try {
     name = decodeURIComponent(name);
@@ -89,10 +89,10 @@ function sanitizeFilename(name) {
 
   // Ensure the name has an extension — Chrome's downloads API on Windows
   // can mis-handle extensionless files; infer from mime if available
-  if (sanitized.lastIndexOf(".") <= 0) {
-    var mime = (typeof self !== "undefined" && self._lastMime) || "";
-    if (mime && EXT_BY_MIME[mime]) {
-      sanitized += EXT_BY_MIME[mime];
+  if (!MEDIA_EXT.test(sanitized)) {
+    var knownExt = EXT_BY_MIME[(mime || "").split(";")[0].trim().toLowerCase()];
+    if (knownExt) {
+      sanitized += knownExt;
     } else {
       // No mime info — add a generic extension so Windows is happy
       if (sanitized.lastIndexOf(".") < 0) {

@@ -49,15 +49,15 @@
       <div class="toolbar">
         <div class="search-wrap">
           <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input type="text" id="filter-input" placeholder="Filter by URL, domain, or filename..." class="search-input" />
+          <input type="text" id="filter-input" aria-label="Filter by URL, domain, or filename" placeholder="Filter by URL, domain, or filename..." class="search-input" />
         </div>
         <div class="filter-tabs">
-          <button class="tab active" data-filter="all">All</button>
-          <button class="tab" data-filter="image">Images</button>
-          <button class="tab" data-filter="video">Videos</button>
+          <button class="tab active" data-filter="all" aria-pressed="true">All</button>
+          <button class="tab" data-filter="image" aria-pressed="false">Images</button>
+          <button class="tab" data-filter="video" aria-pressed="false">Videos</button>
         </div>
         <div class="size-filter">
-          <select id="min-size-select" class="select">
+          <select id="min-size-select" aria-label="Minimum size" class="select">
             <option value="0">Any size</option>
             <option value="10240">&gt; 10 KB</option>
             <option value="102400">&gt; 100 KB</option>
@@ -69,6 +69,7 @@
           <input type="checkbox" id="auto-download-toggle" />
           <span>Auto-download</span>
         </label>
+        <button class="btn btn-ghost" id="btn-show-cleared" hidden></button>
       </div>
 
       <!-- Grid -->
@@ -76,16 +77,17 @@
         <div class="empty-state" id="empty-state">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" width="64" height="64"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
           <p class="empty-title">No media captured yet</p>
-          <p class="empty-subtitle">Browse to a website and load pages — images and videos from network requests will appear here automatically.</p>
+          <p class="empty-subtitle">Browse to a website and load pages. Images and videos from network requests will appear here automatically.</p>
+          <p class="empty-subtitle" id="empty-hidden" hidden></p>
         </div>
       </div>
 
       <!-- Preview Modal -->
       <div class="modal-overlay" id="preview-modal">
-        <div class="modal">
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
           <div class="modal-header">
             <span class="modal-title" id="modal-title">Preview</span>
-            <button class="modal-close" id="modal-close">&times;</button>
+            <button class="modal-close" id="modal-close" aria-label="Close preview">&times;</button>
           </div>
           <div class="modal-body" id="modal-body"></div>
           <div class="modal-footer">
@@ -99,9 +101,10 @@
       </div>
 
       <!-- Toast -->
-      <div class="toast" id="toast" hidden></div>
+      <div class="toast" id="toast" role="status" hidden></div>
     </div>
     <script src="vendor/jszip.min.js"></script>
+    <script src="panel-lib.js"></script>
     <script src="panel.js"></script>
   </body>
 </html>

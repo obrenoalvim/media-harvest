@@ -41,7 +41,7 @@ Open DevTools on any page and the **MediaHarvest** tab lists every image and vid
 - **Download all filtered media** in one click, or download items individually
 - **Auto-download** mode
 - **Totals** for image count, video count and total size
-- **Clear** captured media with one button
+- **Clear** captured media with one button, and **Show cleared** to bring back what you cleared
 - Also picks up inline `data:` URI media
 
 ## Structure
@@ -50,6 +50,8 @@ Open DevTools on any page and the **MediaHarvest** tab lists every image and vid
 - `src/`, `index.html`: the marketing landing page (Vite + React + Tailwind)
 
 ## Landing page
+
+Needs Node.js 20.19 or newer.
 
 ```bash
 npm install

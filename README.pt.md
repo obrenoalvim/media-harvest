@@ -41,7 +41,7 @@ Abra o DevTools em qualquer página e a aba **MediaHarvest** lista toda imagem e
 - **Baixar tudo que está filtrado** com um clique, ou baixar itens individualmente
 - Modo **Auto-download**
 - **Totais** de imagens, vídeos e tamanho total
-- Botão para **limpar** a mídia capturada
+- Botão para **limpar** a mídia capturada, e **Show cleared** para trazer de volta o que você limpou
 - Também pega mídia inline em `data:` URI
 
 ## Estrutura
@@ -50,6 +50,8 @@ Abra o DevTools em qualquer página e a aba **MediaHarvest** lista toda imagem e
 - `src/`, `index.html`: a landing page de divulgação (Vite + React + Tailwind)
 
 ## Landing page
+
+Requer Node.js 20.19 ou mais novo.
 
 ```bash
 npm install
