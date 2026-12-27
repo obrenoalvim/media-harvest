@@ -54,3 +54,20 @@ function restoreItems(dismissed, cleared) {
   }
   return restored;
 }
+
+function selectRange(ids, anchorId, currentId) {
+  var from = ids.indexOf(anchorId);
+  var to = ids.indexOf(currentId);
+  if (from < 0 || to < 0) return [currentId];
+  return ids.slice(Math.min(from, to), Math.max(from, to) + 1);
+}
+
+function contentRangeTotal(headers) {
+  for (var i = 0; i < (headers || []).length; i++) {
+    if (headers[i].name.toLowerCase() === "content-range") {
+      var m = /\/(\d+)\s*$/.exec(headers[i].value);
+      return m ? Number(m[1]) : 0;
+    }
+  }
+  return 0;
+}

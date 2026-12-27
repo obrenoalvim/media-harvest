@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const context = vm.createContext({});
 vm.runInContext(readFileSync(new URL('../public/extension/panel-lib.js', import.meta.url), 'utf8'), context);
-const { runLimited, uniqueNames, dismissItems, restoreItems } = context;
+const { runLimited, uniqueNames, dismissItems, restoreItems, selectRange, contentRangeTotal } = context;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -69,4 +69,26 @@ test('cleared items stay hidden, come back when restored', () => {
   assert.equal(dismissed.size, 0);
   assert.equal(Object.keys(cleared).length, 0);
   assert.equal(restoreItems(dismissed, cleared).length, 0);
+});
+
+test('shift range covers the items between anchor and current, in either direction', () => {
+  const ids = ['a', 'b', 'c', 'd', 'e'];
+  assert.deepEqual([...selectRange(ids, 'b', 'd')], ['b', 'c', 'd']);
+  assert.deepEqual([...selectRange(ids, 'd', 'b')], ['b', 'c', 'd']);
+  assert.deepEqual([...selectRange(ids, 'c', 'c')], ['c']);
+});
+
+test('shift range falls back to the current item when the anchor is gone', () => {
+  assert.deepEqual([...selectRange(['a', 'b', 'c'], 'zz', 'c')], ['c']);
+});
+
+test('total size comes from Content-Range, ignoring header name case', () => {
+  assert.equal(contentRangeTotal([{ name: 'Content-Type', value: 'video/mp4' }, { name: 'Content-Range', value: 'bytes 0-1023/5242880' }]), 5242880);
+  assert.equal(contentRangeTotal([{ name: 'CONTENT-RANGE', value: 'bytes 0-1023/5242880' }]), 5242880);
+});
+
+test('no usable total in Content-Range gives 0 so the content size is kept', () => {
+  assert.equal(contentRangeTotal([{ name: 'Content-Range', value: 'bytes 0-1023/*' }]), 0);
+  assert.equal(contentRangeTotal([{ name: 'Content-Type', value: 'video/mp4' }]), 0);
+  assert.equal(contentRangeTotal(undefined), 0);
 });

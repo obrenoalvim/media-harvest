@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - A "Show cleared" button brings back the files you cleared, with the count on the button.
+- Each card has a checkbox. Shift+click selects a range, and "Download selected" downloads only the checked files that match the filters.
 
 ### Changed
 
@@ -28,7 +29,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Files with the same name no longer replace each other inside the zip, and names with `:` or `/` open on Windows.
 - Pages with many images no longer slow the panel down: the grid is drawn once per frame, not once per item.
 - The size shown on a card is updated when it arrives late.
+- Videos loaded in parts show their full size, not the size of the first part.
 - Preview and download buttons can be reached with the keyboard.
+- The download button stays on screen when DevTools is docked to the side, and notices are readable over images.
 
 ### Security
 

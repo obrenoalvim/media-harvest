@@ -18,6 +18,9 @@
   var resyncTimer = null;
   var renderPending = false;
   var previewOpener = null;
+  var selectedIds = new Set();
+  var lastSelectedId = null;
+  var zipBusy = false;
 
   // ===== DOM refs =====
   var grid = document.getElementById("media-grid");
@@ -31,6 +34,8 @@
   var totalSize = document.getElementById("total-size");
   var btnClear = document.getElementById("btn-clear");
   var btnDownloadAll = document.getElementById("btn-download-all");
+  var btnDownloadAllLabel = document.getElementById("download-all-label");
+  var btnClearSelection = document.getElementById("btn-clear-selection");
   var minSizeSelect = document.getElementById("min-size-select");
   var autoDownloadToggle = document.getElementById("auto-download-toggle");
   var statusBadge = document.getElementById("status-badge");
@@ -270,6 +275,9 @@
       } catch (e) {}
     }
 
+    var total = contentRangeTotal(request.response && request.response.headers);
+    if (total) size = total;
+
     // data: entries often carry no response/content metadata at all — the
     // mime type is right there in the URL prefix, so read it from there.
     if (!mime && url.indexOf("data:") === 0) {
@@ -401,6 +409,16 @@
       thumb.appendChild(ph);
     }
 
+    var check = document.createElement("input");
+    check.type = "checkbox";
+    check.className = "select-box";
+    check.setAttribute("aria-label", "Select " + item.name);
+    check.addEventListener("click", function (e) {
+      e.stopPropagation();
+      onSelectClick(item, check.checked, e.shiftKey);
+    });
+    thumb.appendChild(check);
+
     card.appendChild(thumb);
 
     // Info
@@ -457,7 +475,35 @@
       }
     });
 
-    return { card: card, size: sizeEl };
+    return { card: card, size: sizeEl, check: check };
+  }
+
+  function selectedVisibleItems() {
+    return getFilteredItems().filter(function (item) { return selectedIds.has(item.id); });
+  }
+
+  function onSelectClick(item, on, shift) {
+    var ids = shift
+      ? selectRange(getFilteredItems().map(function (i) { return i.id; }), lastSelectedId, item.id)
+      : [item.id];
+    for (var i = 0; i < ids.length; i++) {
+      if (on) selectedIds.add(ids[i]);
+      else selectedIds.delete(ids[i]);
+    }
+    lastSelectedId = item.id;
+    paintSelection();
+  }
+
+  function paintSelection() {
+    for (var id in cardsById) {
+      var on = selectedIds.has(id);
+      cardsById[id].check.checked = on;
+      cardsById[id].card.classList.toggle("selected", on);
+    }
+    btnClearSelection.hidden = selectedIds.size === 0;
+    if (zipBusy) return;
+    var picked = selectedVisibleItems().length;
+    btnDownloadAllLabel.textContent = picked ? "Download selected (" + picked + ")" : "Download All";
   }
 
   // A page load registers hundreds of items in a row; draw them once per frame.
@@ -497,6 +543,7 @@
       if (entry.card !== want) grid.insertBefore(entry.card, want);
       prev = entry;
     }
+    paintSelection();
   }
 
   // ===== Preview Modal =====
@@ -606,8 +653,9 @@
   // Every stage reports visible progress on the button itself: with no
   // feedback, a batch that's genuinely just slow (lots of large images) is
   // indistinguishable from one that's silently broken.
-  function downloadAllFiltered() {
-    var items = getFilteredItems();
+  function downloadBatch() {
+    var picked = selectedVisibleItems();
+    var items = picked.length ? picked : getFilteredItems();
     if (!items.length) return;
 
     if (typeof JSZip === "undefined") {
@@ -616,7 +664,7 @@
       return;
     }
 
-    var originalLabel = btnDownloadAll.innerHTML;
+    zipBusy = true;
     btnDownloadAll.disabled = true;
 
     var zip = new JSZip();
@@ -625,7 +673,7 @@
     var total = items.length;
 
     function updateFetchProgress() {
-      btnDownloadAll.textContent = "Fetching " + fetched + "/" + total + (failed ? " (" + failed + " failed)" : "") + "...";
+      btnDownloadAllLabel.textContent = "Fetching " + fetched + "/" + total + (failed ? " (" + failed + " failed)" : "") + "...";
     }
     updateFetchProgress();
 
@@ -666,11 +714,11 @@
           zip.file(names[k], results[usable[k]].value.blob);
         }
         return zip.generateAsync({ type: "blob" }, function (metadata) {
-          btnDownloadAll.textContent = "Compressing " + Math.round(metadata.percent) + "%...";
+          btnDownloadAllLabel.textContent = "Compressing " + Math.round(metadata.percent) + "%...";
         });
       })
       .then(function (zipBlob) {
-        btnDownloadAll.textContent = "Starting download...";
+        btnDownloadAllLabel.textContent = "Starting download...";
         var zipUrl = URL.createObjectURL(zipBlob);
         chrome.downloads.download(
           {
@@ -698,8 +746,9 @@
         downloadIndividually(items);
       })
       .then(function () {
+        zipBusy = false;
         btnDownloadAll.disabled = false;
-        btnDownloadAll.innerHTML = originalLabel;
+        paintSelection();
       });
   }
 
@@ -738,8 +787,16 @@
     persistDismissed();
     mediaItems = [];
     itemsByUrl = Object.create(null);
+    selectedIds.clear();
+    lastSelectedId = null;
     updateCounts();
     renderGrid();
+  });
+
+  btnClearSelection.addEventListener("click", function () {
+    selectedIds.clear();
+    lastSelectedId = null;
+    paintSelection();
   });
 
   btnShowCleared.addEventListener("click", function () {
@@ -753,7 +810,7 @@
     renderGrid();
   });
 
-  btnDownloadAll.addEventListener("click", downloadAllFiltered);
+  btnDownloadAll.addEventListener("click", downloadBatch);
 
   modalClose.addEventListener("click", closePreview);
   previewModal.addEventListener("click", function (e) {
