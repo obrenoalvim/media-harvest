@@ -16,6 +16,8 @@ Filter, preview and download them in one click. A Chrome and Brave extension.
 
 [What it does](#what-it-does) · [Install the extension](#install-the-extension) · [Features](#features) · [Structure](#structure) · [FAQ](#faq)
 
+<img src=".github/social-preview.png" alt="media-harvest: Every image and video a page loads." width="860">
+
 </div>
 
 ---

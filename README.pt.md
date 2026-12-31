@@ -16,6 +16,8 @@ Filtre, visualize e baixe com um clique. Uma extensão para Chrome e Brave.
 
 [O que faz](#o-que-faz) · [Instalar a extensão](#instalar-a-extensão) · [Funcionalidades](#funcionalidades) · [Estrutura](#estrutura) · [Perguntas frequentes](#perguntas-frequentes)
 
+<img src=".github/social-preview.png" alt="media-harvest: Every image and video a page loads." width="860">
+
 </div>
 
 ---
