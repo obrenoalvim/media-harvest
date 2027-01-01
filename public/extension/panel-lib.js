@@ -71,3 +71,8 @@ function contentRangeTotal(headers) {
   }
   return 0;
 }
+
+function hasMediaBody(url, status) {
+  if (url.indexOf("http:") !== 0 && url.indexOf("https:") !== 0) return true;
+  return (status >= 200 && status <= 299) || status === 304;
+}

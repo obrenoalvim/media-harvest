@@ -250,6 +250,9 @@
     // loads, and skipping them here was dropping every one of those images.
     if (!url || url.indexOf("blob:") === 0) return;
 
+    var status = request.response && request.response.status;
+    if (!hasMediaBody(url, status)) return;
+
     var mime = "";
     var size = 0;
     try {

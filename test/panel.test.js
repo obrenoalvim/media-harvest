@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const context = vm.createContext({});
 vm.runInContext(readFileSync(new URL('../public/extension/panel-lib.js', import.meta.url), 'utf8'), context);
-const { runLimited, uniqueNames, dismissItems, restoreItems, selectRange, contentRangeTotal } = context;
+const { runLimited, uniqueNames, dismissItems, restoreItems, selectRange, contentRangeTotal, hasMediaBody } = context;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -91,4 +91,14 @@ test('no usable total in Content-Range gives 0 so the content size is kept', () 
   assert.equal(contentRangeTotal([{ name: 'Content-Range', value: 'bytes 0-1023/*' }]), 0);
   assert.equal(contentRangeTotal([{ name: 'Content-Type', value: 'video/mp4' }]), 0);
   assert.equal(contentRangeTotal(undefined), 0);
+});
+
+test('only 2xx and 304 responses from http(s) keep their card', () => {
+  for (const status of [200, 206, 304]) assert.equal(hasMediaBody('https://a.test/p.jpg', status), true);
+  for (const status of [0, undefined, 301, 302, 404, 500]) assert.equal(hasMediaBody('https://a.test/p.jpg', status), false);
+});
+
+test('data URIs keep their card whatever the status', () => {
+  assert.equal(hasMediaBody('data:image/png;base64,AAAA', 0), true);
+  assert.equal(hasMediaBody('data:image/png;base64,AAAA', undefined), true);
 });

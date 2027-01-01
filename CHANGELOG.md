@@ -32,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Videos loaded in parts show their full size, not the size of the first part.
 - Preview and download buttons can be reached with the keyboard.
 - The download button stays on screen when DevTools is docked to the side, and notices are readable over images.
+- Requests that are blocked, missing or redirected no longer create empty cards, and a redirected picture is no longer listed twice.
 
 ### Security
 
